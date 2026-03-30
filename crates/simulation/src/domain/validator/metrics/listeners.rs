@@ -30,6 +30,11 @@ impl TickListener<ValidatorWorld, ValidatorGlobalMetrics> for ValidatorListeners
         self.distribution.on_tick(state, global);
     }
 
+    fn on_stop(&mut self, tick: u64) {
+        self.survival.on_stop(tick);
+        // Distribution doesn't need on_stop currently
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

@@ -1,7 +1,7 @@
 use crate::config::root::{ListenersConfig, MetricsConfig};
 use crate::domain::validator::{
     domain::ValidatorDomain,
-    state::{ProtocolState, Validator},
+    state::{ProtocolState, Validator, RewardMechanism, SlashingMechanism},
 };
 use serde::Deserialize;
 
@@ -25,12 +25,27 @@ pub struct ProtocolConfig {
     pub min_stake_required: f64,
     pub slashing_probability: f64,
     pub slashing_fraction: f64,
+    #[serde(default = "default_leave_cooldown")]
+    pub leave_cooldown_blocks: u64,
+    #[serde(default = "default_slash_cooldown")]
+    pub slash_cooldown_blocks: u64,
+    #[serde(default = "default_reward_mechanism")]
+    pub reward_mechanism: RewardMechanism,
+    #[serde(default = "default_slashing_mechanism")]
+    pub slashing_mechanism: SlashingMechanism,
 }
+
+fn default_leave_cooldown() -> u64 { 50 }
+fn default_slash_cooldown() -> u64 { 100 }
+fn default_reward_mechanism() -> RewardMechanism { RewardMechanism::Proportional }
+fn default_slashing_mechanism() -> SlashingMechanism { SlashingMechanism::Independent }
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct ValidatorConfig {
     pub count: u64,
     pub initial_stake: f64,
+    #[serde(default)]
+    pub initial_delegated_stake: f64,
     pub tiers: Vec<ValidatorTier>,
 }
 
@@ -46,10 +61,15 @@ pub struct ValidatorTier {
     pub risk_aversion: f64,
     /// Restake ratio (0.0 to 1.0)
     pub restake_ratio: f64,
+    /// Commission rate (e.g. 0.05 for 5%)
+    #[serde(default = "default_commission_rate")]
+    pub commission_rate: f64,
     /// Optional description
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
+
+fn default_commission_rate() -> f64 { 0.05 }
 
 impl ValidatorScenarioConfig {
     pub fn into_domain(self) -> ValidatorDomain {
@@ -59,6 +79,10 @@ impl ValidatorScenarioConfig {
             slashing_probability: self.protocol.slashing_probability,
             slashing_fraction: self.protocol.slashing_fraction,
             current_block: 0,
+            leave_cooldown_blocks: self.protocol.leave_cooldown_blocks,
+            slash_cooldown_blocks: self.protocol.slash_cooldown_blocks,
+            reward_mechanism: self.protocol.reward_mechanism,
+            slashing_mechanism: self.protocol.slashing_mechanism,
         };
 
         let validators = (0..self.validators.count)
@@ -80,6 +104,8 @@ impl ValidatorScenarioConfig {
                     risk_aversion: tier.risk_aversion,
                     cooldown_blocks_remaining: 0,
                     restake_ratio: tier.restake_ratio,
+                    delegated_stake: self.validators.initial_delegated_stake,
+                    commission_rate: tier.commission_rate,
                 }
             })
             .collect();

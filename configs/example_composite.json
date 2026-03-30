@@ -4,14 +4,25 @@
     "max_ticks": 1500000
   },
   "protocol": {
-    "reward_per_block": 100.0,
+    "reward_per_block": 500.0,
     "min_stake_required": 100.0,
-    "slashing_probability": 0.0001,
-    "slashing_fraction": 0.05
+    "slashing_probability": 0.00002,
+    "slashing_fraction": 0.02,
+    "leave_cooldown_blocks": 200,
+    "slash_cooldown_blocks": 400,
+    "reward_mechanism": {
+      "type": "proportional"
+    },
+    "slashing_mechanism": {
+      "type": "correlated",
+      "cluster_size": 5,
+      "network_event_probability": 0.000005
+    }
   },
   "validators": {
     "count": 100,
     "initial_stake": 5000.0,
+    "initial_delegated_stake": 2000.0,
     "tiers": [
       {
         "id_range_start": 0,
@@ -19,7 +30,8 @@
         "operating_cost_per_block": 0.5,
         "risk_aversion": 0.8,
         "restake_ratio": 0.9,
-        "description": "Professional operators"
+        "description": "Professional operators",
+        "commission_rate": 0.02
       },
       {
         "id_range_start": 20,
@@ -27,7 +39,8 @@
         "operating_cost_per_block": 1.0,
         "risk_aversion": 0.5,
         "restake_ratio": 0.6,
-        "description": "Mid-sized operators"
+        "description": "Mid-sized operators",
+        "commission_rate": 0.05
       },
       {
         "id_range_start": 60,
@@ -35,7 +48,8 @@
         "operating_cost_per_block": 1.5,
         "risk_aversion": 0.2,
         "restake_ratio": 0.3,
-        "description": "Small validators"
+        "description": "Small validators",
+        "commission_rate": 0.08
       },
       {
         "id_range_start": 90,
@@ -43,13 +57,16 @@
         "operating_cost_per_block": 2.5,
         "risk_aversion": 0.2,
         "restake_ratio": 0.1,
-        "description": "Hobby validators"
+        "description": "Hobby validators",
+        "commission_rate": 0.10
       }
     ]
   },
   "metrics": {
     "enabled": true,
-    "collectors": ["global"]
+    "collectors": [
+      "global"
+    ]
   },
   "listeners": {
     "survival": {

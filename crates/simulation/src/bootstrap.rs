@@ -6,7 +6,7 @@ use crate::domain::validator::metrics::{
     EveryNBlocks, GlobalMetricsCollector, OnEvent, ValidatorListeners,
 };
 use crate::engine::engine::SimulationEngine;
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 use std::fs;
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +21,16 @@ pub fn bootstrap_from_file(path: &str) -> Result<Box<dyn SimulationRunner>> {
     }
 }
 
+/// Bootstrap the simulation from a JSON string config
+pub fn bootstrap_from_json(json: &str) -> Result<Box<dyn SimulationRunner>> {
+    let root_config: RootConfig = serde_json::from_str(json)?;
+
+    match root_config.domain.as_str() {
+        "validator" => bootstrap_validator(json),
+        other => Err(anyhow!("Unknown domain type: {}", other)),
+    }
+}
+
 /// Trait for running any simulation
 pub trait SimulationRunner {
     fn run(self: Box<Self>) -> Result<SimulationResults>;
@@ -31,6 +41,7 @@ pub struct SimulationResults {
     pub domain: String,
     pub records: Box<dyn std::any::Any>,
     pub listeners: Box<dyn std::any::Any>,
+    pub stop_reason: Option<String>,
 }
 
 /// Bootstrap a validator simulation
@@ -114,12 +125,13 @@ where
     L: crate::metrics::traits::TickListener<D::State, M::Record> + 'static,
 {
     fn run(self: Box<Self>) -> Result<SimulationResults> {
-        let (recorder, listeners) = self.engine.run()?;
+        let (recorder, listeners, stop_reason) = self.engine.run()?;
 
         Ok(SimulationResults {
             domain: self.domain_name,
             records: Box::new(recorder),
             listeners: Box::new(listeners),
+            stop_reason,
         })
     }
 }

@@ -23,9 +23,14 @@ where
     M::Record: 'static,
     L: TickListener<D::State, M::Record>,
 {
-    pub fn run(mut self) -> anyhow::Result<(MetricsRecorder<M::Record>, L)> {
+    pub fn run(mut self) -> anyhow::Result<(MetricsRecorder<M::Record>, L, Option<String>)> {
         let mut state = self.domain.init_state();
         let mut recorder = MetricsRecorder::new();
+
+        // Record initial state
+        let initial_global = self.metrics.record(&state);
+        self.listeners.on_tick(&state, &initial_global);
+        recorder.push(initial_global);
 
         for tick in 0..self.max_ticks {
             if let Err(e) = self.domain.tick(&mut state) {
@@ -37,7 +42,8 @@ where
                     "📊 Returning {} ticks of collected data for analysis\n",
                     recorder.records.len()
                 );
-                return Ok((recorder, self.listeners));
+                self.listeners.on_stop(tick);
+                return Ok((recorder, self.listeners, Some(e.to_string())));
             }
 
             let global = self.metrics.record(&state);
@@ -45,6 +51,6 @@ where
             recorder.push(global);
         }
 
-        Ok((recorder, self.listeners))
+        Ok((recorder, self.listeners, None))
     }
 }

@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     domain::validator::{metrics::global::ValidatorGlobalMetrics, state::ValidatorWorld},
@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct SimulationOutcome {
     pub time_to_first_exit: Option<u64>,
     pub time_to_nc33_breach: Option<u64>,
@@ -129,6 +129,35 @@ impl MetricsObserver<ValidatorGlobalMetrics> for SurvivalMetricsCollector {
 impl TickListener<ValidatorWorld, ValidatorGlobalMetrics> for SurvivalMetricsCollector {
     fn on_tick(&mut self, _state: &ValidatorWorld, global: &ValidatorGlobalMetrics) {
         self.observe(global);
+    }
+
+    fn on_stop(&mut self, tick: u64) {
+        // If simulation stopped and we haven't recorded a collapse, records it now.
+        // This handles cases where the engine crashes/stops due to 0 validators (or similar fatal errors)
+        // preventing the final on_tick from running.
+        if self.outcome.time_to_collapse.is_none() {
+            self.outcome.time_to_collapse = Some(tick);
+            self.events
+                .lock()
+                .unwrap()
+                .trigger(SimulationEvent::Collapse);
+
+            // If it collapsed, it by definition breached all safety/liveness thresholds
+            if self.outcome.time_to_nc33_breach.is_none() {
+                self.outcome.time_to_nc33_breach = Some(tick);
+                self.events
+                    .lock()
+                    .unwrap()
+                    .trigger(SimulationEvent::Nc33Breach);
+            }
+            if self.outcome.time_to_nc50_breach.is_none() {
+                self.outcome.time_to_nc50_breach = Some(tick);
+                self.events
+                    .lock()
+                    .unwrap()
+                    .trigger(SimulationEvent::Nc50Breach);
+            }
+        }
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

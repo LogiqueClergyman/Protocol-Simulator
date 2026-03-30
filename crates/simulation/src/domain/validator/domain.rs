@@ -31,7 +31,7 @@ impl Domain for ValidatorDomain {
             .validators
             .iter()
             .filter(|v| v.active)
-            .map(|v| v.stake)
+            .map(|v| v.effective_stake())
             .sum();
 
         if observed_total_stake == 0.0 {
@@ -61,7 +61,7 @@ impl Domain for ValidatorDomain {
                 }
                 Decision::Leave => {
                     state.validators[i].active = false;
-                    state.validators[i].cooldown_blocks_remaining = 50;
+                    state.validators[i].cooldown_blocks_remaining = state.protocol.leave_cooldown_blocks;
                 }
                 Decision::Stay => {}
             }
@@ -85,7 +85,7 @@ impl Domain for ValidatorDomain {
             .validators
             .iter()
             .filter(|v| v.active)
-            .map(|v| v.stake)
+            .map(|v| v.effective_stake())
             .sum();
 
         if total_active_stake == 0.0 {
@@ -99,18 +99,51 @@ impl Domain for ValidatorDomain {
          * Phase 5: Slashing
          * ----------------------------- */
 
-        for v in state.validators.iter_mut() {
+        let is_network_event = match state.protocol.slashing_mechanism {
+            crate::domain::validator::state::SlashingMechanism::Independent => false,
+            crate::domain::validator::state::SlashingMechanism::Correlated { network_event_probability, .. } => {
+                rng.random::<f64>() < network_event_probability
+            }
+        };
+
+        let mut network_slashed_indices = vec![];
+        if is_network_event {
+            if let crate::domain::validator::state::SlashingMechanism::Correlated { cluster_size, .. } = state.protocol.slashing_mechanism {
+                let prob = cluster_size as f64 / state.validators.len() as f64;
+                for i in 0..state.validators.len() {
+                    if state.validators[i].active && rng.random::<f64>() < prob {
+                        network_slashed_indices.push(i);
+                    }
+                }
+            }
+        }
+
+        for (i, v) in state.validators.iter_mut().enumerate() {
             if v.active {
+                // TODO: Slashing asymmetry note - currently, `risk_aversion` strictly reduces slashing probability
+                // without any proportional penalty to rewards or baseline costs. This creates a dominant strategy
+                // where `risk_aversion = 1.0` is always optimal. Future iterations should couple higher risk
+                // with higher potential yield (e.g. MEV opportunities) or lower operating costs.
                 let effective_slash_prob =
                     state.protocol.slashing_probability * (1.0 - v.risk_aversion);
 
-                if rng.random::<f64>() < effective_slash_prob {
+                let mut slash_now = false;
+                if network_slashed_indices.contains(&i) {
+                    slash_now = true;
+                } else if rng.random::<f64>() < effective_slash_prob {
+                    slash_now = true;
+                }
+
+                if slash_now {
                     let slash_amount = v.stake * state.protocol.slashing_fraction;
+                    let delegated_slash_amount = v.delegated_stake * state.protocol.slashing_fraction;
+                    
                     v.stake -= slash_amount;
+                    v.delegated_stake -= delegated_slash_amount;
 
                     if v.stake < state.protocol.min_stake_required {
                         v.active = false;
-                        v.cooldown_blocks_remaining = 100;
+                        v.cooldown_blocks_remaining = state.protocol.slash_cooldown_blocks;
                     }
                 }
             }
@@ -124,7 +157,7 @@ impl Domain for ValidatorDomain {
             .validators
             .iter()
             .filter(|v| v.active)
-            .map(|v| v.stake)
+            .map(|v| v.effective_stake())
             .sum();
 
         if final_total_stake == 0.0 {
@@ -136,13 +169,83 @@ impl Domain for ValidatorDomain {
 
         for v in state.validators.iter_mut() {
             if v.active {
-                let reward = state.protocol.reward_per_block * (v.stake / final_total_stake);
+                let reward = match state.protocol.reward_mechanism {
+                    crate::domain::validator::state::RewardMechanism::Proportional => {
+                        state.protocol.reward_per_block * (v.effective_stake() / final_total_stake)
+                    }
+                    crate::domain::validator::state::RewardMechanism::FixedPerSlot { slots_per_block } => {
+                        let selection_prob = v.effective_stake() / final_total_stake;
+                        let reward_per_slot = state.protocol.reward_per_block / (slots_per_block as f64);
+                        let mut slots_won = 0;
+                        for _ in 0..slots_per_block {
+                            if rng.random::<f64>() < selection_prob {
+                                slots_won += 1;
+                            }
+                        }
+                        (slots_won as f64) * reward_per_slot
+                    }
+                };
 
-                let restaked = reward * v.restake_ratio;
-                let income = reward * (1.0 - v.restake_ratio);
+                let effective_stake = v.effective_stake();
+                let self_ratio = if effective_stake > 0.0 { v.stake / effective_stake } else { 1.0 };
+                let delegated_ratio = 1.0 - self_ratio;
+
+                let self_reward = reward * self_ratio;
+                let delegator_reward = reward * delegated_ratio;
+
+                let commission = delegator_reward * v.commission_rate;
+                let final_validator_reward = self_reward + commission;
+                let final_delegator_reward = delegator_reward - commission;
+
+                let restaked = final_validator_reward * v.restake_ratio;
+                let income = final_validator_reward * (1.0 - v.restake_ratio);
 
                 v.stake += restaked;
                 v.balance += income;
+                // Delegators effectively automatically restake their net yields
+                v.delegated_stake += final_delegator_reward;
+            }
+        }
+
+        /* -----------------------------
+         * Phase 7: Delegator Redistribution
+         * ----------------------------- */
+
+        // Delegators migrate toward validators based on net yield score:
+        // yield_score = (1 - commission_rate) * (effective_stake / total_stake)
+        // This is proportional redistribution — not winner-takes-all.
+        // Migration is very slow (0.0001/tick) to model delegator inertia.
+        // Inactive validators receive no new delegation.
+        
+        let migration_rate = 0.0001;
+        let total_delegated: f64 = state.validators.iter().map(|v| v.delegated_stake).sum();
+
+        if total_delegated > 0.0 && final_total_stake > 0.0 {
+            // Compute yield scores for all active validators
+            let scores: Vec<f64> = state.validators.iter().map(|v| {
+                if v.active {
+                    let net_yield = (1.0 - v.commission_rate) * (v.effective_stake() / final_total_stake);
+                    net_yield.max(0.0)
+                } else {
+                    0.0
+                }
+            }).collect();
+
+            let total_score: f64 = scores.iter().sum();
+
+            if total_score > 0.0 {
+                // Target delegation share proportional to yield score
+                let target_shares: Vec<f64> = scores.iter().map(|s| s / total_score).collect();
+
+                // Compute current delegation shares
+                let current_delegated: Vec<f64> = state.validators.iter().map(|v| v.delegated_stake).collect();
+
+                // Move each validator's delegation toward the target share at migration_rate
+                for i in 0..state.validators.len() {
+                    let target_amount = target_shares[i] * total_delegated;
+                    let delta = (target_amount - current_delegated[i]) * migration_rate;
+                    state.validators[i].delegated_stake += delta;
+                }
             }
         }
 

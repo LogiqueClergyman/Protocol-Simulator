@@ -13,6 +13,9 @@ pub trait MetricsObserver<R> {
 pub trait TickListener<S, G>: std::any::Any {
     fn on_tick(&mut self, state: &S, global: &G);
 
+    /// Called when the simulation stops (either completes or crashes)
+    fn on_stop(&mut self, _tick: u64) {}
+
     /// Helper method to enable downcasting
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
