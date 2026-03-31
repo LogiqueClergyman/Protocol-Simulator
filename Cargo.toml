@@ -18,6 +18,7 @@ serde_json = "1.0"
 
 # Simulation-specific
 rand = "0.9"
+rand_distr = "0.5"
 
 [profile.release]
 opt-level = 3

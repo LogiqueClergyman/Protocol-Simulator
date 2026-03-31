@@ -22,43 +22,60 @@
   "validators": {
     "count": 100,
     "initial_stake": 5000.0,
+    "initial_stake_spread": 1500.0,
     "initial_delegated_stake": 2000.0,
     "tiers": [
       {
         "id_range_start": 0,
         "id_range_end": 19,
         "operating_cost_per_block": 0.5,
+        "operating_cost_spread": 0.08,
         "risk_aversion": 0.8,
+        "risk_aversion_spread": 0.07,
         "restake_ratio": 0.9,
+        "restake_ratio_spread": 0.04,
         "description": "Professional operators",
-        "commission_rate": 0.02
+        "commission_rate": 0.02,
+        "commission_rate_spread": 0.005
       },
       {
         "id_range_start": 20,
         "id_range_end": 59,
         "operating_cost_per_block": 1.0,
+        "operating_cost_spread": 0.2,
         "risk_aversion": 0.5,
+        "risk_aversion_spread": 0.12,
         "restake_ratio": 0.6,
+        "restake_ratio_spread": 0.1,
         "description": "Mid-sized operators",
-        "commission_rate": 0.05
+        "commission_rate": 0.05,
+        "commission_rate_spread": 0.01
       },
       {
         "id_range_start": 60,
         "id_range_end": 89,
         "operating_cost_per_block": 1.5,
+        "operating_cost_spread": 0.35,
         "risk_aversion": 0.2,
+        "risk_aversion_spread": 0.15,
         "restake_ratio": 0.3,
+        "restake_ratio_spread": 0.12,
         "description": "Small validators",
-        "commission_rate": 0.08
+        "commission_rate": 0.08,
+        "commission_rate_spread": 0.02
       },
       {
         "id_range_start": 90,
         "id_range_end": 18446744073709551615,
         "operating_cost_per_block": 2.5,
+        "operating_cost_spread": 0.6,
         "risk_aversion": 0.2,
+        "risk_aversion_spread": 0.15,
         "restake_ratio": 0.1,
+        "restake_ratio_spread": 0.08,
         "description": "Hobby validators",
-        "commission_rate": 0.10
+        "commission_rate": 0.10,
+        "commission_rate_spread": 0.03
       }
     ]
   },

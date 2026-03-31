@@ -77,6 +77,23 @@ impl Domain for ValidatorDomain {
             }
         }
 
+        /* -----------------------------------------------
+         * Phase 3b: Passive yield for inactive validators
+         * -----------------------------------------------
+         * In reality, validators who exit don't just hold frozen tokens —
+         * they can liquid-stake elsewhere, lend them, or earn some base return.
+         * We model this as a small passive APR (~4% annual = ~0.0000001/block)
+         * so their stake doesn't get permanently crushed by compounding insiders.
+         * Without this, the reward calculation for rejoining uses a tiny stake
+         * vs a huge active pool, making re-entry mathematically impossible.
+         */
+        const PASSIVE_YIELD_PER_BLOCK: f64 = 0.0000001;
+        for v in state.validators.iter_mut() {
+            if !v.active {
+                v.stake *= 1.0 + PASSIVE_YIELD_PER_BLOCK;
+            }
+        }
+
         /* -----------------------------
          * Phase 4: Recompute stake base
          * ----------------------------- */
